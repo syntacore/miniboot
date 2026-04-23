@@ -1,0 +1,7 @@
+**/.vscode
+**/build*
+
+# tags files
+/tags
+/ctags
+/etags
