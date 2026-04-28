@@ -166,25 +166,27 @@ if(GEN_MEM_FILES)
     )
 endif()
 
-find_package(Git)
-if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
-    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        OUTPUT_VARIABLE GIT_TAG
-        OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT DEFINED MINIBOOT_GIT_COMMIT)
+    find_package(Git)
+    if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+        execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            OUTPUT_VARIABLE GIT_TAG
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 
-    execute_process(COMMAND ${GIT_EXECUTABLE} diff-index --name-only HEAD
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        OUTPUT_VARIABLE GIT_UNCOMMITED
-        OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        execute_process(COMMAND ${GIT_EXECUTABLE} diff-index --name-only HEAD
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            OUTPUT_VARIABLE GIT_UNCOMMITED
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 
-    if(GIT_UNCOMMITED)
-        set(GIT_TAG "${GIT_TAG}-dirty")
+        if(GIT_UNCOMMITED)
+            set(GIT_TAG "${GIT_TAG}-dirty")
+        endif()
+
+        set(MINIBOOT_GIT_COMMIT ${GIT_TAG})
+    else()
+        set(MINIBOOT_GIT_COMMIT "no git tag")
     endif()
-
-    set(MINIBOOT_GIT_COMMIT \"${GIT_TAG}\")
-else()
-    set(MINIBOOT_GIT_COMMIT "no git tag")
 endif()
 
 # List of project definitions with values
