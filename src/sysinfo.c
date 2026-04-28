@@ -34,7 +34,7 @@
 #endif
 
 #define MINIBOOT_VERSION_STR \
-	"Miniboot v" STRINGIFY(MINIBOOT_VERSION) "-" MINIBOOT_GIT_COMMIT \
+	"Miniboot v" STRINGIFY(MINIBOOT_VERSION) "-" STRINGIFY(MINIBOOT_GIT_COMMIT) \
 	MINIBOOT_SMP_SUPPORT
 #define COPYRIGHT_STR "Copyright (C) 2025 Syntacore, Syntacore Ltd. All rights reserved."
 
