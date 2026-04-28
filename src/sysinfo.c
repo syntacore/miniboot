@@ -36,7 +36,7 @@
 #define MINIBOOT_VERSION_STR \
 	"Miniboot v" STRINGIFY(MINIBOOT_VERSION) "-" STRINGIFY(MINIBOOT_GIT_COMMIT) \
 	MINIBOOT_SMP_SUPPORT
-#define COPYRIGHT_STR "Copyright (C) 2025 Syntacore, Syntacore Ltd. All rights reserved."
+#define COPYRIGHT_STR "Copyright (C) 2026 Syntacore, Syntacore Ltd. All rights reserved."
 
 #define CLOCKS_FORMATING_INT(clk)  ((clk) / 1000000)
 #define CLOCKS_FORMATING_FRAC(clk) (((clk) / 1000) % 1000)
