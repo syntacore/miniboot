@@ -14,8 +14,8 @@ cmake_minimum_required(VERSION 3.16)
 
 
 # Match lists of miniboot and hal platforms
-set(MINIBOOT_PLATFORMS "rv64_pmp_l3" "rv64_pmp_l2" "scr6" "rv64_mpu_l2" "scr5_rv32" "rv32_mpu_l1" "scr1")
-set(HAL_PLATFORMS      "scr9_l3"     "scr9_l2"     "scr6" "scr5_rv64"   "scr5_rv32" "scr4_rv32"   "scr1")
+set(MINIBOOT_PLATFORMS "rv64_pmp_l3" "rv64_pmp_l2" "scr6" "scr5_rv64" "rv64_mpu_l2" "scr5_rv32" "rv32_mpu_l1" "scr1")
+set(HAL_PLATFORMS      "scr9_l3"     "scr7_l2"     "scr6" "scr5_rv64" "scr4_rv64"   "scr5_rv32" "scr4_rv32"   "scr1")
 
 function(get_hal_platform miniboot_platform)
     list(FIND MINIBOOT_PLATFORMS ${miniboot_platform} indx)
@@ -24,8 +24,8 @@ function(get_hal_platform miniboot_platform)
         list(GET HAL_PLATFORMS ${indx} hal_platform)
         set(PLATFORM ${hal_platform} PARENT_SCOPE)
     else()
-        string(REPLACE ";" "\n" MINIBOOT_PLATFORMS_STR "${MINIBOOT_PLATFORMS}")
-        message(FATAL_ERROR "Error: Unsupported miniboot platform '${miniboot_platform}'.\nAvailable platforms are: \n${MINIBOOT_PLATFORMS_STR}\n")
+        string(REPLACE ";" "\n   " MINIBOOT_PLATFORMS_STR "${MINIBOOT_PLATFORMS}")
+        message(FATAL_ERROR " Error: Unsupported miniboot platform '${miniboot_platform}'.\n Available platforms are:\n   ${MINIBOOT_PLATFORMS_STR}\n")
     endif()
 endfunction()
 
@@ -35,6 +35,11 @@ get_hal_platform(${PLATFORM})
 
 # Include cmake toolchain file
 include(${TOOLCHAIN_FILE})
+
+# Set different offset for second stage bootloader for 32-bit platforms
+if (TARGET_MARCH MATCHES "rv32")
+    set(SECOND_BOOT_STAGE_OFFSET 0x400000UL)
+endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/version.cmake)
 
@@ -50,8 +55,13 @@ option(INSTANT_BOOT         "Skip autoboot timeout and CLI and immediately boot 
 option(GEN_MEM_FILES        "Generate .mem files" OFF)
 option(CORES_SYNC           "Enable miniboot implementation of cores synchronization" ON)
 option(JUMP_NEXT_STAGE      "If ON then use by default 'jump' command to start next stage, else use 'boot'" OFF)
+option(FORCE_PRINT          "If ON forces console print" OFF)
+option(SEMIHOSTING_EN       "Enable semihosting support" OFF)
+option(SEMIHOSTING_PRINT_EN "Enable printing to debug console through semihosting" OFF)
+option(LOG_COLOR_EN         "Enable colored output for logging" ON)
 
-set(BOOL_OPTS INSTANT_BOOT XMODEM_SUPPORT CORES_SYNC JUMP_NEXT_STAGE)
+
+set(BOOL_OPTS INSTANT_BOOT XMODEM_SUPPORT CORES_SYNC JUMP_NEXT_STAGE SEMIHOSTING_EN SEMIHOSTING_PRINT_EN LOG_COLOR_EN)
 
 set(CMAKE_VERBOSE_MAKEFILE ON)
 set(CMAKE_EXECUTABLE_SUFFIX ".elf")
@@ -66,10 +76,6 @@ set(PLF_LD_MEM "OCRAM")
 # Enable xmodem protocol
 set(XMODEM_SUPPORT ON)
 
-if("${PLATFORM}" STREQUAL "scr4_rv32")
-    set(JUMP_NEXT_STAGE ON)
-endif()
-
 if("${PLATFORM}" STREQUAL "scr1")
     set(PLF_SMP_HART_NUM 1)
     set(JUMP_NEXT_STAGE ON)
@@ -77,8 +83,23 @@ if("${PLATFORM}" STREQUAL "scr1")
     configure_file(${HAL_PLATFORM_LD_SCRIPT} ${CMAKE_CURRENT_BINARY_DIR}/hal/ocram.ld )
 endif()
 
+if("${PLATFORM}" STREQUAL "scr4_rv32")
+    set(PLF_SMP_HART_NUM 1)
+    set(JUMP_NEXT_STAGE ON)
+endif()
+
+if("${PLATFORM}" STREQUAL "scr4_rv64")
+    set(JUMP_NEXT_STAGE ON)
+endif()
+
 if("${PLATFORM}" STREQUAL "scr6")
     set(JUMP_NEXT_STAGE ON)
+endif()
+
+# Keep below setting all PLATFORM flags
+if (FORCE_PRINT)
+    unset(PLF_SKIP_CON_INIT)
+    unset(PLF_PRINT_DISABLE)
 endif()
 
 if(EXISTS ${SC_HAL_PATH}/CMakeLists.txt)
@@ -114,6 +135,9 @@ target_sources(${PROJECT_NAME} PRIVATE
     drivers/xilinx_spi.c
     drivers/mt25q.c
     src/cores_sync.c
+    src/semihosting.c
+    src/host.c
+    src/log.c
 )
 
 if(DEFINED XMODEM_SUPPORT)
@@ -191,8 +215,8 @@ endif()
 
 # List of project definitions with values
 set(PROJECT_VARS_WITH_VALUES MINIBOOT_VERSION MINIBOOT_GIT_COMMIT MINIBOOT_PLATFORM NEXT_BOOT_STAGE_ADDR
-                             FDT_ADDR_OFFSET CLI_PROMPT AUTOBOOT_TIMEOUT XSPI_FLASH_BASE XSPI_FLASH_CS
-                             CORES_SYNC_TIMEOUT)
+                             FDT_ADDR FDT_ADDR_OFFSET SECOND_BOOT_STAGE_ADDR SECOND_BOOT_STAGE_OFFSET
+                             CLI_PROMPT AUTOBOOT_TIMEOUT XSPI_FLASH_BASE XSPI_FLASH_CS CORES_SYNC_TIMEOUT)
 
 foreach(VAR IN LISTS PROJECT_VARS_WITH_VALUES)
     if(DEFINED ${VAR})

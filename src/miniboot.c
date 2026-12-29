@@ -20,13 +20,16 @@
 #include "drivers/console.h"
 #include "drivers/rtc.h"
 #include "drivers/aia.h"
-#include <stdio.h>
 #include "sysinfo.h"
 #include "boot.h"
 #include "cli.h"
+#include "dyninfo.h"
 #include "mt25q.h"
 #include "cores_sync.h"
 #include "sys_smp.h"
+#include "sys_init.h"
+#include "memasm.h"
+#include "log.h"
 
 #define PMP_OCRAM_ENTRY_NUM	13
 #define PMP_MCFG_ENTRY_NUM	14
@@ -35,8 +38,6 @@
 #define ALL_MEMORY_BASE		(0x0UL)
 #define ALL_MEMORY_SIZE		(0x0UL)	/* covers all address space */
 #define CLUSTER_CFG_SIZE	(0x4000000UL)
-#define AIA_GATEWAY_BASE	(0x10000000UL)
-#define AIA_GATEWAY_SIZE	(0x4000000UL)
 
 #define MS_GAP			1000
 
@@ -48,26 +49,85 @@
 #define CORES_SYNC_EVENT_MAIN	1
 #endif
 
-#if defined(PLF_SMP_SUPPORT) && (PLF_SMP_SUPPORT == 1)
-#define SLAVES_WAIT			0
-#define SLAVES_CONTINUE			1
-#define SLAVES_CONTINUE_AND_PREPARE	2
-static volatile uint8_t slaves_exit_now = SLAVES_WAIT;
+#define CORES_WAIT			0
+#define CORES_CONTINUE			1
+#define CORES_CONTINUE_AND_PREPARE	2
+
+
+struct boot_args {
+	uintptr_t arg0, arg1, arg2, arg3;
+};
+
+/* Filling dynamic info structure with default values */
+static struct fw_dynamic_info opensbi_dynamic_info = {
+	.magic = FW_DYNAMIC_INFO_MAGIC_VALUE,
+	.version = FW_DYNAMIC_INFO_VERSION,
+	.next_addr = SECOND_BOOT_STAGE_ADDR,
+	.next_mode = FW_DYNAMIC_INFO_NEXT_MODE_S,
+	.options = 0,
+	.boot_hart = -1UL
+};
+
+#if PLF_SMP_SUPPORT
 
 #ifdef CORES_SYNC
 static struct cores_sync_point sync_point_main = CORES_SYNC_POINT_INIT(CORES_SYNC_EVENT_MAIN);
 #endif
 
+#endif /* PLF_SMP_SUPPORT */
+
+#if PLF_MRT_SUPPORT
+/**
+ * MRT map
+ */
+const scr_mem_region_info mrt_regions[] = {
+	{
+		.base = ALL_MEMORY_BASE,
+		.size = ALL_MEMORY_SIZE,
+		.attr = 0,
+		.name = NULL,
+		.mrt_attr = PLF_DEFAULT_MPORT
+	},
+	{
+		.base = PLF_CLUSTER_CFG_BASE,
+		.size = CLUSTER_CFG_SIZE,
+		.attr = 0,
+		.name = NULL,
+		.mrt_attr = CLUSTER_CSR_MPORT
+	},
+#if defined(PLF_IMSIC_BASE_M) && defined(PLF_IMSIC_BASE_S)
+	{
+		.base = PLF_IMSIC_BASE_M,
+		.size = PLF_IMSIC_SIZE_M,
+		.attr = 0,
+		.name = NULL,
+		.mrt_attr = CLUSTER_CSR_MPORT
+	},
+	{
+		.base = PLF_IMSIC_BASE_S,
+		.size = PLF_IMSIC_SIZE_S,
+		.attr = 0,
+		.name = NULL,
+		.mrt_attr = CLUSTER_CSR_MPORT
+	}
 #endif
+};
+#endif /* PLF_MRT_SUPPORT */
+
+static volatile uint8_t cores_exit_now = CORES_WAIT;
+
+uint8_t autoboot_timeout = AUTOBOOT_TIMEOUT;
 
 unsigned long next_stage_addr = NEXT_BOOT_STAGE_ADDR;
 unsigned long fdt_addr = FDT_ADDR;
+unsigned long second_stage_addr = SECOND_BOOT_STAGE_ADDR;
+
 
 #if PLF_PMP_SUPPORT
 static void pmp_early_init_mcfg(void)
 {
 	create_pmp_region(PMP_MCFG_ENTRY_NUM, PLF_MMCFG_BASE,
-			  ~(PLF_MMCFG_SIZE - 1), PLF_MMCFG_ATTR);
+			  ~(PLF_MMCFG_SIZE - 1), SCR_PMP_CTRL_MT_CONFIG);
 	ifence();
 }
 
@@ -122,22 +182,22 @@ static void mpu_reset_prior_next_stage(void)
 }
 #endif
 
-/**
- *  Jump to the beginning of next stage. It only happens
- *  once, at the first run. Also pass device tree address.
- *
- */
-static inline void jump_to_next_stage_cold(void)
+static inline void jump(struct boot_args *args)
 {
-	register unsigned long a1 asm ("a1") = fdt_addr;
-	register unsigned long t0 asm ("t0") = next_stage_addr;
+	register uintptr_t a0 asm ("a0") = args ? args->arg0 : 0;
+	register uintptr_t a1 asm ("a1") = args ? args->arg1 : 0;
+	register uintptr_t a2 asm ("a2") = args ? args->arg2 : 0;
+	register uintptr_t a3 asm ("a3") = args ? args->arg3 : 0;
+	register uintptr_t t0 asm ("t0") = next_stage_addr;
 
-	asm volatile ("jr t0\n"
-		::"r" (t0), "r" (a1)
+	asm volatile (
+		"jr t0\n\t"
+		:: "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r" (t0)
 	);
 
 	__builtin_unreachable();
 }
+
 
 static void prepare_to_next_stage(void)
 {
@@ -148,31 +208,40 @@ static void prepare_to_next_stage(void)
 #endif
 }
 
+static void stage_transition(void)
+{
+	struct boot_args args = {0};
+
+	args.arg0 = arch_hartid();
+	args.arg1 = fdt_addr;
+	opensbi_dynamic_info.next_addr = second_stage_addr;
+	args.arg2 = (uintptr_t)&opensbi_dynamic_info;
+
+	if (cores_exit_now == CORES_CONTINUE_AND_PREPARE)
+		prepare_to_next_stage();
+
+	jump(&args);
+}
+
 void start_next_stage(void)
 {
-	printf("\n");
+	log("\n");
 	sysinfo_display_next_address();
-	printf("\n\nStarting OpenSBI ...\n\n");
+	log("\n\nStarting OpenSBI ...\n\n");
 
-#if defined(PLF_SMP_SUPPORT) && (PLF_SMP_SUPPORT == 1)
-	slaves_exit_now = SLAVES_CONTINUE_AND_PREPARE;
-#endif
-
-	prepare_to_next_stage();
-	jump_to_next_stage_cold();
+	cores_exit_now = CORES_CONTINUE_AND_PREPARE;
+	stage_transition();
 }
 
 void jump_next_stage(void)
 {
-	printf("\n");
+	log("\n");
 	sysinfo_display_next_address();
-	printf("\n\n");
+	log("\n\n");
 
-#if defined(PLF_SMP_SUPPORT) && (PLF_SMP_SUPPORT == 1)
-	slaves_exit_now = SLAVES_CONTINUE;
-#endif
+	cores_exit_now = CORES_CONTINUE;
 
-	jump_to_next_stage_cold();
+	stage_transition();
 }
 
 /**
@@ -185,12 +254,12 @@ static void launch_autoboot(void)
 {
 	uint32_t current_time = 0;
 	uint32_t next_time_stamp = 0;
-	uint8_t autoboot_time_left = AUTOBOOT_TIMEOUT;
+	uint8_t autoboot_time_left = autoboot_timeout;
 
-	printf("\nPress space key to stop autoboot\n");
+	log("\nPress space key to stop autoboot\n");
 	next_time_stamp = rtc_ticks2ms(rtc_now()) + MS_GAP;
 
-	printf("\nRemaining time: %d", autoboot_time_left);
+	log("\nRemaining time: %d", autoboot_time_left);
 	while (autoboot_time_left > 0) {
 		if (con_getc_nowait() == ' ')
 			return;
@@ -199,8 +268,8 @@ static void launch_autoboot(void)
 		if (current_time >= next_time_stamp) {
 			next_time_stamp = rtc_ticks2ms(rtc_now()) + MS_GAP;
 			autoboot_time_left--;
-			printf("\b\b  \b\b");
-			printf(" %d", autoboot_time_left);
+			log("\b\b  \b\b");
+			log(" %d", autoboot_time_left);
 		}
 	}
 
@@ -212,6 +281,15 @@ static void launch_autoboot(void)
 #endif
 }
 #endif
+
+/**
+ * Smstateen initialization. After reset, mstateen CSR's
+ * contain zero, save this value for OpenSBI
+ */
+void hal_init_smstateen(void)
+{
+	// no actions
+}
 
 int main(void)
 {
@@ -231,9 +309,7 @@ int main(void)
 	mt25q_progress_visuals_enable();
 #endif
 
-#ifndef PLF_PRINT_DISABLE
 	sysinfo_display_minimum();
-#endif
 
 #ifndef INSTANT_BOOT
 	launch_autoboot();
@@ -249,7 +325,7 @@ int main(void)
 #endif
 }
 
-#if defined(PLF_SMP_SUPPORT) && (PLF_SMP_SUPPORT == 1)
+#if PLF_SMP_SUPPORT
 void smp_slave_entry(void)
 {
 	plf_smp_hart_finit();
@@ -258,11 +334,10 @@ void smp_slave_entry(void)
 	cores_sync(&sync_point_main);
 #endif
 
-	while (!slaves_exit_now)
+	while (!cores_exit_now)
 		continue;
-	if (slaves_exit_now == SLAVES_CONTINUE_AND_PREPARE)
-		prepare_to_next_stage();
-	jump_to_next_stage_cold();
+
+	stage_transition();
 }
 #endif
 
@@ -326,59 +401,7 @@ void pmp_init(void)
 
 void mrt_init(void)
 {
-	scr_mem_region_info mrt_regions[] = {
-		{
-			.base = ALL_MEMORY_BASE,
-			.size = ALL_MEMORY_SIZE,
-			.attr = 0,
-			.name = NULL,
-			.mrt_attr = PLF_DEFAULT_MPORT
-		},
-		{
-			.base = PLF_CLUSTER_CFG_BASE,
-			.size = CLUSTER_CFG_SIZE,
-			.attr = 0,
-			.name = NULL,
-			.mrt_attr = CLUSTER_CSR_MPORT
-		},
-#if defined(PLF_IMSIC_BASE_M) && defined(PLF_IMSIC_BASE_S)
-		{
-			.base = PLF_IMSIC_BASE_M,
-			.size = PLF_IMSIC_SIZE_M,
-			.attr = 0,
-			.name = NULL,
-			.mrt_attr = CLUSTER_CSR_MPORT
-		},
-		{
-			.base = PLF_IMSIC_BASE_S,
-			.size = PLF_IMSIC_SIZE_S,
-			.attr = 0,
-			.name = NULL,
-			.mrt_attr = CLUSTER_CSR_MPORT
-		},
-#else
-		/*
-		 * Temporary: we must avoid hard coding AIA gateway base and size.
-		 */
-		{
-			.base = AIA_GATEWAY_BASE,
-			.size = AIA_GATEWAY_SIZE,
-			.attr = 0,
-			.name = NULL,
-			.mrt_attr = CLUSTER_CSR_MPORT
-		}
-#endif
-	};
-
-	uint8_t mrt_regions_cnt = ARRAY_SIZE(mrt_regions);
-
-	/*
-	 * Temporary: see comment above
-	 */
-	if (!aia_is_available())
-		mrt_regions_cnt--;
-
-	setup_mrt_regions(mrt_regions, mrt_regions_cnt);
+	setup_mrt_regions(mrt_regions, ARRAY_SIZE(mrt_regions));
 }
 
 #endif /* PLF_MRT_SUPPORT */

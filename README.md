@@ -37,7 +37,8 @@ During early initialization, Miniboot performs essential cluster configuration, 
 - Partial Physical Memory Protection (PMP) setup (e.g., configuring DRAM as cacheable)
 
 Once initialization is complete, Miniboot transfers control to the next boot stage. For OpenSBI,
-it passes the device tree address via register `a1`, then jumps to the OpenSBI entry point.
+it passes the device tree address via register `a1` and dynamic info struct in `a2` (applicable if
+fw_dynamic is used) then jumps to the OpenSBI entry point.
 
 ### Additional capability
 Although Miniboot was originally designed to serve as an early-stage loader for OpenSBI, it is
@@ -55,7 +56,7 @@ Download the archive (*.tar.gz* for Linux, *.zip* for Windows) for your platform
 includes pre-build RISC-V GCC toolchain, SCR-QEMU, CMake toolchain files and SCR-HAL. These
 components are mandatory to build Miniboot and perform test execution in qemu.
 
-> ⚠️ Current Miniboot version is compatible with sc-dt-2025.12.
+> ⚠️ Current Miniboot version is compatible with sc-dt-2026.07.
 
 ## How to build
 The instructions below are intended for Ubuntu systems.
@@ -118,31 +119,37 @@ Miniboot builds and their corresponding SCR-HAL platforms.
 
 | Miniboot    | SCR-HAL   | Cores            | Arch | Last Level Cache | Memory Protection |
 | ----------- | --------- | ---------------- | ---- | ---------------- | ----------------- |
-| rv64_pmp_l3 | scr9_l3   | SCR9             | RV64 | L3               | PMP               |
-| rv64_pmp_l2 | scr9_l2   | SCR9, SCR7       | RV64 | L2               | PMP               |
+| rv64_pmp_l3 | scr9_l3   | SCR9, SCR7       | RV64 | L3               | PMP               |
+| rv64_pmp_l2 | scr7_l2   | SCR9, SCR7       | RV64 | L2               | PMP               |
 | scr6        | scr6      | SCR6             | RV64 | L2               | PMP               |
-| rv64_mpu_l2 | scr5_rv64 | SCR5, SCR4, SCR3 | RV64 | L2               | MPU               |
+| scr5_rv64   | scr5_rv64 | SCR5             | RV64 | L2               | MPU               |
+| rv64_mpu_l2 | scr4_rv64 | SCR4, SCR3       | RV64 | L2               | MPU               |
 | scr5_rv32   | scr5_rv32 | SCR5             | RV32 | L2               | MPU               |
-| rv32_mpu_l1 | scr5_rv32 | SCR4, SCR3       | RV32 | L1               | MPU               |
+| rv32_mpu_l1 | scr4_rv32 | SCR4, SCR3       | RV32 | L1               | MPU               |
 | scr1        | scr1      | SCR1             | RV32 | -                | -                 |
 
 ## Build options
 Miniboot behavior and feature set can be further configured at compile time. The table below lists
 the supported build options along with their descriptions, default values, and usage examples.
 
-| Option               | Description                                                                                                                           | Default value                                         | Usage                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------- |
-| INSTANT_BOOT         | Skips the autoboot countdown and CLI. Miniboot immediately transfers control to the next boot stage.                                  | `OFF`                                                 | `-DINSTANT_BOOT=ON`                 |
-| CORES_SYNC           | Enables cores synchronization at a defined execution point (i.e., all cores must reach the same location in the code).                | `ON`                                                  | `-DCORES_SYNC=OFF`                  |
-| CORES_SYNC_TIMEOUT   | Defines the core synchronization timeout (in milliseconds).                                                                           | `100`                                                 | `-DCORES_SYNC_TIMEOUT=<timeout_ms>` |
-| JUMP_NEXT_STAGE      | Skips some de-initialization routine before transferring control to the next boot stage. Typically used when OpenSBI is not involved. | `OFF` (always enabled for scr1, rv32_mpu_l1 and scr6) | `-DJUMP_NEXT_STAGE=ON`              |
-| GEN_MEM_FILES        | Generate .mem files in build directory.                                                                                               | `OFF`                                                 | `-DGEN_MEM_FILES=ON`                |
-| NEXT_BOOT_STAGE_ADDR | Specifies the entry address of the next boot stage.                                                                                   | DRAM start address                                    | `-DNEXT_BOOT_STAGE_ADDR=<address>`  |
-| FDT_ADDR_OFFSET      | Offset of the device tree from NEXT_BOOT_STAGE_ADDR. Used to calculate the FDT address.                                               | `0x2200000`                                           | `-DFDT_ADDR_OFFSET=<offset>`        |
-| AUTOBOOT_TIMEOUT     | Sets the autoboot countdown duration (in seconds).                                                                                    | `3`                                                   | `-DAUTOBOOT_TIMEOUT=<seconds>`      |
-| XSPI_FLASH_BASE      | Base address of the Xilinx SPI Flash. Used together with XSPI_FLASH_CS.                                                               | Not set                                               | `-DXSPI_FLASH_BASE=<xspi_base>`     |
-| XSPI_FLASH_CS        | Chip select line for Xilinx SPI Flash. When both XSPI_FLASH_BASE and XSPI_FLASH_CS are defined, SPI Flash support is enabled.         | Not set                                               | `-DXSPI_FLASH_CS=<cs_line>`         |
-| CLI_PROMPT           | Customizes the Miniboot CLI prompt string.                                                                                            | `>`                                                   | `-DCLI_PROMPT=\"prompt\"`           |
+| Option                   | Description                                                                                                                           | Default value                                         | Usage                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------- |
+| INSTANT_BOOT             | Skips the autoboot countdown and CLI. Miniboot immediately transfers control to the next boot stage.                                  | `OFF`                                                 | `-DINSTANT_BOOT=ON`                   |
+| CORES_SYNC               | Enables cores synchronization at a defined execution point (i.e., all cores must reach the same location in the code).                | `ON`                                                  | `-DCORES_SYNC=OFF`                    |
+| CORES_SYNC_TIMEOUT       | Defines the core synchronization timeout (in milliseconds).                                                                           | `100`                                                 | `-DCORES_SYNC_TIMEOUT=<timeout_ms>`   |
+| SEMIHOSTING_EN           | Enable semihosting support. Unlocks CLI command to load files from host system into target memory.                                    | `OFF`                                                 | `-DSEMIHOSTING_EN=ON`                 |
+| SEMIHOSTING_PRINT_EN     | Enable printing to debug console through semihosting. Won't work if SEMIHOSTING_EN is not set.                                        | `OFF`                                                 | `-DSEMIHOSTING_PRINT_EN=ON`           |
+| LOG_COLOR_EN             | Enable colored output for logging/console print.                                                                                      | `ON`                                                  | `-DLOG_COLOR_EN=OFF`                  |
+| GEN_MEM_FILES            | Generate .mem files in build directory.                                                                                               | `OFF`                                                 | `-DGEN_MEM_FILES=ON`                  |
+| JUMP_NEXT_STAGE          | Skips some de-initialization routine before transferring control to the next boot stage. Typically used when OpenSBI is not involved. | `OFF` (always enabled for scr1, rv32_mpu_l1 and scr6) | `-DJUMP_NEXT_STAGE=ON`                |
+| NEXT_BOOT_STAGE_ADDR     | Specifies the entry address of the next boot stage.                                                                                   | DRAM start address                                    | `-DNEXT_BOOT_STAGE_ADDR=<address>`    |
+| SECOND_BOOT_STAGE_ADDR   | Specifies the entry address of the second boot stage (typically u-boot). Takes effect if OpenSBI fw_dynamic is used.                  | DRAM start address + SECOND_BOOT_STAGE_OFFSET         | `-DSECOND_BOOT_STAGE_ADDR=<address>`  |
+| SECOND_BOOT_STAGE_OFFSET | Offset of the second boot stage from NEXT_BOOT_STAGE_ADDR. Takes effect if OpenSBI fw_dynamic is used.                                | `0x200000` (`0x400000` for RV32 platforms)            | `-DSECOND_BOOT_STAGE_OFFSET=<offset>` |
+| FDT_ADDR_OFFSET          | Offset of the device tree from NEXT_BOOT_STAGE_ADDR. Used to calculate the FDT address.                                               | `0x2200000`                                           | `-DFDT_ADDR_OFFSET=<offset>`          |
+| AUTOBOOT_TIMEOUT         | Sets the autoboot countdown duration (in seconds).                                                                                    | `3`                                                   | `-DAUTOBOOT_TIMEOUT=<seconds>`        |
+| XSPI_FLASH_BASE          | Base address of the Xilinx SPI Flash. Used together with XSPI_FLASH_CS.                                                               | Not set                                               | `-DXSPI_FLASH_BASE=<xspi_base>`       |
+| XSPI_FLASH_CS            | Chip select line for Xilinx SPI Flash. When both XSPI_FLASH_BASE and XSPI_FLASH_CS are defined, SPI Flash support is enabled.         | Not set                                               | `-DXSPI_FLASH_CS=<cs_line>`           |
+| CLI_PROMPT               | Customizes the Miniboot CLI prompt string.                                                                                            | `>`                                                   | `-DCLI_PROMPT=\"prompt\"`             |
 
 In addition to the options listed above, SCR-HAL specific compile time options may also be
 provided. Refer to the SCR-HAL documentation for details.
@@ -228,6 +235,7 @@ timertest (tt)   - Test mtimer synchronization
 memdump (d)      - Show memory dump
 memmodify (m)    - Modify memory
 xspi (xs)        - Operations on spi flash
+semihost (s)     - Semihosting operations
 xmodem (xm)      - XMODEM file receive
 
 Type 'help <command>' for more details on specific command
@@ -250,5 +258,6 @@ such as the next stage address and/or device tree address. Miniboot will display
 > boot
 Next Address:   0
 Next Arg1:      2200000
+Second stage addr: 200000
 Next mode:      M-mode
 ```

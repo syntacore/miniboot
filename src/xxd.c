@@ -14,32 +14,32 @@
 
 #include <stddef.h>
 #include <inttypes.h>
-#include <stdio.h>
 #include "xxd.h"
 #include "rwsafe.h"
+#include "log.h"
 
 static void print_cropped(uint64_t v, size_t chunk, size_t cropped)
 {
 	size_t limit = chunk < cropped ? chunk : cropped;
 
 	for (int j = (int)limit - 1; j >= 0; --j)
-		printf("%02x", (uint8_t)(v >> (8 * j)));
+		log("%02x", (uint8_t)(v >> (8 * j)));
 }
 
 static void print_full(uint64_t v, size_t chunk)
 {
 	switch (chunk) {
 	case 1:
-		printf("%02x", (uint8_t)v);
+		log("%02x", (uint8_t)v);
 		break;
 	case 2:
-		printf("%04x", (uint16_t)v);
+		log("%04x", (uint16_t)v);
 		break;
 	case 4:
-		printf("%08" PRIx32, (uint32_t)v);
+		log("%08" PRIx32, (uint32_t)v);
 		break;
 	case 8:
-		printf("%016" PRIx64, v);
+		log("%016" PRIx64, v);
 		break;
 	}
 }
@@ -48,7 +48,7 @@ static int xxd_puts_cropped(const void *data, size_t offset, size_t cropped, siz
 {
 #if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 	for (size_t j = 2 * (chunk - cropped); j; --j)
-		printf(" ");
+		log(" ");
 #endif
 
 	uint64_t v;
@@ -64,7 +64,7 @@ static int xxd_puts_cropped(const void *data, size_t offset, size_t cropped, siz
 
 #if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 	for (size_t j = 2 * (chunk - cropped); j; --j)
-		printf(" ");
+		log(" ");
 #endif
 	return 0;
 }
@@ -112,17 +112,17 @@ static int xxd_puts_data(const void *data, size_t len, size_t cols, size_t chunk
 		} else {
 			/* there are no elements in the data, put spaces */
 			for (size_t j = 2 * chunk; j; --j)
-				printf(" ");
+				log(" ");
 		}
 		/* put the group element separator */
-		printf(" ");
+		log(" ");
 	}
 	return 0;
 }
 
 static int xxd_puts_text(const void *data, size_t len, size_t cols)
 {
-	printf("|");
+	log("|");
 	for (size_t i = 0; i < cols; ++i) {
 		if (i < len) {
 			uint8_t ch;
@@ -135,20 +135,20 @@ static int xxd_puts_text(const void *data, size_t len, size_t cols)
 			}
 
 			if (ch >= ' ' && ch < '\x7f')
-				printf("%c", ch);
+				log("%c", ch);
 			else
-				printf(".");
+				log(".");
 		} else {
-			printf(" ");
+			log(" ");
 		}
 	}
-	printf("|");
+	log("|");
 	return 0;
 }
 
 static void xxd_puts_addr(const void *data)
 {
-	printf("%p: ", data);
+	log("%p: ", data);
 }
 
 /*
@@ -171,7 +171,7 @@ int xxd(const void *data, size_t len, size_t cols, size_t chunk)
 			return 1;
 		if (xxd_puts_text(data, len, cols))
 			return 1;
-		printf("\n");
+		log("\n");
 		if (len <= cols)
 			break;
 	}

@@ -21,12 +21,24 @@
 #define NEXT_BOOT_STAGE_ADDR PLF_MEM_BASE
 #endif
 
+#ifndef SECOND_BOOT_STAGE_OFFSET
+#define SECOND_BOOT_STAGE_OFFSET (0x200000)
+#endif
+
+#ifndef SECOND_BOOT_STAGE_ADDR
+#define SECOND_BOOT_STAGE_ADDR 	(NEXT_BOOT_STAGE_ADDR + SECOND_BOOT_STAGE_OFFSET)
+#endif
+
 #ifndef FDT_ADDR_OFFSET
 #define FDT_ADDR_OFFSET	(0x2200000)
 #endif
+
+#ifndef FDT_ADDR
 #define FDT_ADDR		(NEXT_BOOT_STAGE_ADDR + FDT_ADDR_OFFSET)
+#endif
 
 extern unsigned long next_stage_addr;
+extern unsigned long second_stage_addr;
 extern unsigned long fdt_addr;
 
 void start_next_stage(void);

@@ -13,7 +13,6 @@
  */
 
 #include "arch.h"
-#include <stdio.h>
 #include <inttypes.h>
 #include "cache.h"
 #include <string.h>
@@ -26,6 +25,8 @@
 #include "boot.h"
 #include "sys_smp.h"
 #include "drivers/hwinfo/hwinfo.h"
+#include "generic_cache.h"
+#include "log.h"
 
 #if PLF_SMP_SUPPORT
 #define MINIBOOT_SMP_SUPPORT " SMP"
@@ -36,7 +37,8 @@
 #define MINIBOOT_VERSION_STR \
 	"Miniboot v" STRINGIFY(MINIBOOT_VERSION) "-" STRINGIFY(MINIBOOT_GIT_COMMIT) \
 	MINIBOOT_SMP_SUPPORT
-#define COPYRIGHT_STR "Copyright (C) 2026 Syntacore, Syntacore Ltd. All rights reserved."
+
+#define COPYRIGHT_STR "Copyright (C) 2025-2026 Syntacore, Syntacore Ltd. All rights reserved."
 
 #define CLOCKS_FORMATING_INT(clk)  ((clk) / 1000000)
 #define CLOCKS_FORMATING_FRAC(clk) (((clk) / 1000) % 1000)
@@ -44,8 +46,8 @@
 
 static void sysinfo_display_version(void)
 {
-	printf("\n%s\n", MINIBOOT_VERSION_STR);
-	printf("%s\n\n", COPYRIGHT_STR);
+	log("\n%s\n", MINIBOOT_VERSION_STR);
+	log("%s\n\n", COPYRIGHT_STR);
 }
 
 static void sysinfo_display_isa(void)
@@ -56,45 +58,45 @@ static void sysinfo_display_isa(void)
 	/* get two most significant bits (MXL) */
 	unsigned char mxl = ((cpu_id >> (sizeof(cpu_id) * 8 - 2)) & 0x3);
 
-	printf("%-15s RV%s", "ISA:", CPU_MXL[mxl]);
+	log("%-15s RV%s", "ISA:", CPU_MXL[mxl]);
 
 	for (const char *ep = EXTENSIONS; *ep; ++ep) {
 		if (cpu_id & (1UL << (*ep - 'A')))
-			printf("%c", *ep);
+			log("%c", *ep);
 	}
 
-	printf(" [%lx]\n", cpu_id);
+	log(" [%lx]\n", cpu_id);
 }
 
 static void sysinfo_display_ids(void)
 {
 	unsigned long build_id;
 
-	printf("%-15s %lx\n", "IMPID:", arch_impid());
-	printf("%-15s %lx\n", "ARCHID:", arch_archid());
-	printf("%-15s %lx\n", "VENDORID:", arch_vendorid());
+	log("%-15s %lx\n", "IMPID:", arch_impid());
+	log("%-15s %lx\n", "ARCHID:", arch_archid());
+	log("%-15s %lx\n", "VENDORID:", arch_vendorid());
 
 	if (get_system_id())
-		printf("%-15s %lx\n", "SYSID:", (unsigned long)get_system_id());
+		log("%-15s %lx\n", "SYSID:", (unsigned long)get_system_id());
 
 	build_id = scr_hwinfo_get_build_id();
 	if (build_id != SCR_HWINFO_ENOVAL)
-		printf("%-15s %lx\n", "BUILDID:", build_id);
+		log("%-15s %lx\n", "BUILDID:", build_id);
 }
 
 static void sysinfo_display_platform(void)
 {
-	printf("%-15s %s, running on ", "Platform:", STRINGIFY(MINIBOOT_PLATFORM));
+	log("%-15s %s, running on ", "Platform:", STRINGIFY(MINIBOOT_PLATFORM));
 
 	if (arch_coreid() > 0)
-		printf("SCR%lu", arch_coreid());
+		log("SCR%lu", arch_coreid());
 	else
-		printf("unknown core");
+		log("unknown core");
 
 	if (pma_is_available())
-		printf(", PMA\n");
+		log(", PMA\n");
 	else
-		printf("\n");
+		log("\n");
 }
 
 static void sysinfo_display_clocks(void)
@@ -104,7 +106,7 @@ static void sysinfo_display_clocks(void)
 	unsigned long mtimer_clk = scr_hwinfo_get_mtimer_clk();
 	unsigned long uart_clk = scr_hwinfo_get_uart_clk();
 
-	printf("%-15s sys %lu.%03lu MHz, cluster %lu.%03lu MHz, "
+	log("%-15s sys %lu.%03lu MHz, cluster %lu.%03lu MHz, "
 	       "rtc %lu.%03lu MHz, uart %lu.%03lu MHz\n",
 	       "Clocks:",
 	       CLOCKS_FORMATING_INT(sys_clk),     CLOCKS_FORMATING_FRAC(sys_clk),
@@ -117,12 +119,12 @@ static void display_hart_info(unsigned char hart_id, bool master)
 {
 	unsigned long hart_clk = scr_hwinfo_get_hart_clk(hart_id);
 
-	printf("Hart %2u%-8s %s, ", hart_id, ":", master ? "master" : "active");
+	log("Hart %2u%-8s %s, ", hart_id, ":", master ? "master" : "active");
 
 	if (hart_clk == SCR_HWINFO_ENOVAL)
-		printf("unknown freq\n");
+		log("unknown freq\n");
 	else
-		printf("%lu.%03lu MHz\n",
+		log("%lu.%03lu MHz\n",
 		       CLOCKS_FORMATING_INT(hart_clk),
 		       CLOCKS_FORMATING_FRAC(hart_clk));
 }
@@ -146,49 +148,56 @@ static void sysinfo_display_harts(void)
 #else
 	display_hart_info(arch_hartid(), false);
 #endif
-	printf("%-15s Found %d active hart(s)\n", "SMP:", active_harts);
+	log("%-15s Found %d active hart(s)\n", "SMP:", active_harts);
 }
 
 static void sysinfo_display_cache(void)
 {
-	char cacheinfo_buf[128];
+	char cacheinfo_buf[512];
 
 	memset(cacheinfo_buf, '\0', sizeof(cacheinfo_buf));
 #ifdef PLF_CACHE_CFG
 	if (cache_l1i_info(cacheinfo_buf, sizeof(cacheinfo_buf)))
-		printf("%-15s %s\n", "L1i:", cacheinfo_buf);
+		log("%-15s %s\n", "L1i:", cacheinfo_buf);
 	if (cache_l1d_info(cacheinfo_buf, sizeof(cacheinfo_buf)))
-		printf("%-15s %s\n", "L1d:", cacheinfo_buf);
+		log("%-15s %s\n", "L1d:", cacheinfo_buf);
 #endif
 
-#ifdef PLF_L2CTL_BASE
+#if PLF_GENERIC_CACHE_L2_SUPPORT
+	gc_info(GC_L2, cacheinfo_buf, sizeof(cacheinfo_buf));
+	log("%-8s %s\n", "L2 GC:", cacheinfo_buf);
+#else
 	if (cache_l2_info(cacheinfo_buf, sizeof(cacheinfo_buf))) {
-		printf("%-15s ", "L2:");
+		log("%-15s ", "L2:");
 		for (int i = 0; i < ARRAY_SIZE(cacheinfo_buf); i++) {
 			if (cacheinfo_buf[i] == '\n')
 				break;
-			printf("%c", cacheinfo_buf[i]);
+			log("%c", cacheinfo_buf[i]);
 		}
-		printf(", %sabled\n", plf_l2cache_is_enabled() ? "en" : "dis");
+		log(", %sabled\n", plf_l2cache_is_enabled() ? "en" : "dis");
 	}
 #endif
 
-#ifdef PLF_L3CTL_BASE
+#if PLF_GENERIC_CACHE_L3_SUPPORT
+	gc_info(GC_L3, cacheinfo_buf, sizeof(cacheinfo_buf));
+	log("%-8s %s\n", "L3 GC:", cacheinfo_buf);
+#else
 	if (cache_l3_info(cacheinfo_buf, sizeof(cacheinfo_buf)))
-		printf("%-15s %s\n", "L3:", cacheinfo_buf);
+		log("%-15s %s\n", "L3:", cacheinfo_buf);
 #endif
 }
 
 void sysinfo_display_next_address(void)
 {
-	printf("%-15s %lx\n", "Next Address:", next_stage_addr);
-	printf("%-15s %lx\n", "Next Arg1:", fdt_addr);
-	printf("%-15s %s-mode\n", "Next mode:", "M");
+	log("%-15s %lx\n", "Next Address:", next_stage_addr);
+	log("%-15s %lx\n", "Next Arg1:", fdt_addr);
+	log("%-15s %lx\n", "Second stage addr:", second_stage_addr);
+	log("%-15s %s-mode\n", "Next mode:", "M");
 }
 
 static void sysinfo_display_pmp_map(void)
 {
-#if defined(PLF_PMP_SUPPORT) && (PLF_PMP_SUPPORT == 1)
+#if PLF_PMP_SUPPORT
 
 #define READ_PMP_ADDR(i)					\
 ({								\
@@ -235,9 +244,9 @@ static void sysinfo_display_pmp_map(void)
 	unsigned long addr_reg, base, size, encoded_addr;
 	unsigned char cfg;
 
-	printf("\nPMP regions (%d):\n\n%-2s %-8s %-16s %-16s\n",
+	log("\nPMP regions (%d):\n\n%-2s %-8s %-16s %-16s\n",
 	       PMP_ENTRIES, "#", "Cfg", "Base", "Mask");
-	printf("---------------------------------------------\n");
+	log("---------------------------------------------\n");
 
 	for (int i = 0; i < PMP_ENTRIES; i++) {
 		cfg = read_pmp_ctrl(i);
@@ -246,9 +255,9 @@ static void sysinfo_display_pmp_map(void)
 			encoded_addr = (addr_reg << 2) | 0x3;
 			base = encoded_addr & (encoded_addr + 1);
 			size = (encoded_addr | (encoded_addr + 1)) - base + 1;
-			printf("%02u %08x %016lx %016lx\n", i, cfg, base, ~(size - 1));
+			log("%02u %08x %016lx %016lx\n", i, cfg, base, ~(size - 1));
 		} else if (cfg & PMP_A) {
-			printf("%02u %02x - %s\n", i, cfg, "Unsupported region");
+			log("%02u %02x - %s\n", i, cfg, "Unsupported region");
 		}
 	}
 
@@ -259,7 +268,7 @@ static void sysinfo_display_pmp_map(void)
 
 static void sysinfo_display_pma_map(void)
 {
-#if defined(PLF_PMP_SUPPORT) && (PLF_PMP_SUPPORT == 1)
+#if PLF_PMP_SUPPORT
 
 	unsigned long addr_reg, base, size, encoded_addr;
 	unsigned char cfg;
@@ -271,9 +280,9 @@ static void sysinfo_display_pma_map(void)
 
 	pma_num = get_pma_regions();
 
-	printf("\nPMA regions (%d):\n\n%-2s %-8s %-16s %-16s\n",
+	log("\nPMA regions (%d):\n\n%-2s %-8s %-16s %-16s\n",
 	       pma_num, "#", "Cfg", "Base", "Mask");
-	printf("---------------------------------------------\n");
+	log("---------------------------------------------\n");
 
 	for (int i = 0; i < pma_num; i++) {
 		cfg = read_pma_attr(i);
@@ -282,9 +291,9 @@ static void sysinfo_display_pma_map(void)
 			encoded_addr = (addr_reg << PMA_ADDR_SHIFT) | 0x3;
 			base = encoded_addr & (encoded_addr + 1);
 			size = (encoded_addr | (encoded_addr + 1)) - base + 1;
-			printf("%02u %08x %016lx %016lx\n", i, cfg, base, ~(size - 1));
+			log("%02u %08x %016lx %016lx\n", i, cfg, base, ~(size - 1));
 		} else if (cfg & pma_a) {
-			printf("%02u %02x - %s\n", i, cfg, "Unsupported region");
+			log("%02u %02x - %s\n", i, cfg, "Unsupported region");
 		}
 	}
 
@@ -293,17 +302,17 @@ static void sysinfo_display_pma_map(void)
 
 static void sysinfo_display_mrt_map(void)
 {
-#if defined(PLF_MRT_SUPPORT) && (PLF_MRT_SUPPORT == 1)
+#if PLF_MRT_SUPPORT
 
 	unsigned int entries_max = (*(volatile size_t *)MRT_VID >> 8) & 0xFF;
 
-	printf("\nMRT regions(%d):\n\n%-2s %-8s %-16s %-16s\n",
+	log("\nMRT regions(%d):\n\n%-2s %-8s %-16s %-16s\n",
 	       entries_max, "#", "Ctrl", "Base", "Mask");
-	printf("---------------------------------------------\n");
+	log("---------------------------------------------\n");
 
 	for (unsigned int entry = 0; entry < entries_max; ++entry) {
 		if (*(volatile size_t *)MRT_S_ENTRY_N_CTRL(entry) & MRT_ENTRY_VALID) {
-			printf("%02u %08lx %016lx %016lx\n",
+			log("%02u %08lx %016lx %016lx\n",
 			       entry,
 			       *(volatile size_t *)MRT_S_ENTRY_N_CTRL(entry),
 			       *(volatile size_t *)MRT_S_ENTRY_N_ADDR(entry),
@@ -324,9 +333,9 @@ static void sysinfo_display_mpu_map(void)
 
 	write_csr(SCR_CSR_MPU_SEL, ~0);
 	rmax = read_csr(SCR_CSR_MPU_SEL);
-	printf("\nMPU regions(%u):\n\n%-2s %-8s %-*s %-*s\n",
+	log("\nMPU regions(%u):\n\n%-2s %-8s %-*s %-*s\n",
 	       rmax + 1, "#", "Ctrl", ADDR_DIGITS, "Base", ADDR_DIGITS, "Mask");
-	printf("---------------------------------------------\n");
+	log("---------------------------------------------\n");
 
 	for (uint16_t rn = 0; rn <= rmax; rn++) {
 		write_csr(SCR_CSR_MPU_SEL, rn);
@@ -334,7 +343,7 @@ static void sysinfo_display_mpu_map(void)
 		if (ctrl & SCR_MPU_CTRL_VALID) {
 			base = read_csr(SCR_CSR_MPU_ADDR);
 			mask = read_csr(SCR_CSR_MPU_MASK);
-			printf("%02u %08" PRIxPTR " %0*" PRIxPTR " %0*" PRIxPTR "\n",
+			log("%02u %08" PRIxPTR " %0*" PRIxPTR " %0*" PRIxPTR "\n",
 			       rn, ctrl, ADDR_DIGITS, base << 2, ADDR_DIGITS, mask << 2);
 		}
 	}

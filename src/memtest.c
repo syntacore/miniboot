@@ -12,8 +12,9 @@
  * limitations under the License.
  */
 
-#include <stdio.h>
+#include <stddef.h>
 #include <inttypes.h>
+#include "log.h"
 
 int mem_test(uintptr_t addr, size_t size)
 {
@@ -30,9 +31,9 @@ int mem_test(uintptr_t addr, size_t size)
 		val = *p;
 		expected = (uintptr_t)p;
 		if (val != expected) {
-			printf("*FAIL* %#" PRIxPTR ": read %#" PRIxPTR
-			       " != expected %#" PRIxPTR "\n",
-			       (uintptr_t)p, val, expected);
+			log_err("*FAIL* %#" PRIxPTR ": read %#" PRIxPTR
+				" != expected %#" PRIxPTR "\n",
+				(uintptr_t)p, val, expected);
 			return 1;
 		}
 	}
@@ -44,9 +45,9 @@ int mem_test(uintptr_t addr, size_t size)
 		val = *p;
 		expected = ~(uintptr_t)p;
 		if (val != expected) {
-			printf("*FAIL* %#" PRIxPTR ": read %#" PRIxPTR
-			       " != expected %#" PRIxPTR "\n",
-			       (uintptr_t)p, val, expected);
+			log_err("*FAIL* %#" PRIxPTR ": read %#" PRIxPTR
+				" != expected %#" PRIxPTR "\n",
+				(uintptr_t)p, val, expected);
 			return 1;
 		}
 	}

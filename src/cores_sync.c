@@ -27,6 +27,8 @@
 #define CORES_SYNC_TIMEOUT 100 /* milliseconds */
 #endif
 
+uint32_t cores_sync_timeout = CORES_SYNC_TIMEOUT;
+
 static arch_atomic_t cores_state[CORES_SYNC_MAX_NUM];
 
 static void core_enter_event(uint8_t hartid, uint8_t event)
@@ -62,7 +64,7 @@ void cores_sync(struct cores_sync_point *sync_point)
 
 		while (1) {
 			current_time = rtc_ticks2ms(rtc_now());
-			if (current_time - start_time >= CORES_SYNC_TIMEOUT)
+			if (current_time - start_time >= cores_sync_timeout)
 				break;
 
 			hart_current_cnt = cores_get_sync_num(sync_point->event);

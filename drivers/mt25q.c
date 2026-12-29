@@ -14,11 +14,11 @@
 
 #ifdef XSPI_FLASH_EN
 
-#include <stdio.h>
 #include <inttypes.h>
 #include "xilinx_spi.h"
 #include "mt25q.h"
 #include "utils.h"
+#include "log.h"
 
 #define MT25Q_FILL_ADDR(arr, addr)					\
 	do {								\
@@ -100,7 +100,7 @@
 #define PROGRESS_BAR_SIZE				0x19
 
 struct mt25q_flash {
-	xilinx_spi xspi;
+	struct xilinx_spi xspi;
 	uint32_t flash_size;
 	uint8_t printing_en;
 
@@ -115,16 +115,16 @@ static void show_progress_bar(uint32_t total_bytes, uint32_t processed_bytes)
 	uint8_t hash_num = PROGRESS_BAR_SIZE * complete / 100;
 	char symbol;
 
-	printf("\r[");
+	log("\r[");
 	for (int i = 0; i < PROGRESS_BAR_SIZE; i++) {
 		if (i < hash_num)
 			symbol = '#';
 		else
 			symbol = ' ';
 
-		printf("%c", symbol);
+		log("%c", symbol);
 	}
-	printf("] %" PRIu8 " %%  | %" PRIu32 " B / %" PRIu32 " B",
+	log("] %" PRIu8 " %%  | %" PRIu32 " B / %" PRIu32 " B",
 	       complete, processed_bytes, total_bytes);
 }
 
@@ -291,7 +291,7 @@ static int mt25q_erase_mem_region(uint32_t start_addr, uint32_t total_bytes)
 	current_addr = start_addr;
 
 	if (mt25q.printing_en)
-		printf("\nErasing specified region\n");
+		log("\nErasing specified region\n");
 
 	while (remaining_bytes > 0) {
 		if (remaining_bytes >= MT25Q_SECTOR_SIZE &&
@@ -423,7 +423,7 @@ int mt25q_flash_read(uint32_t flash_addr, uint32_t data_size, uint8_t *output_bu
 		return MT25Q_EOUT_OF_RANGE;
 
 	if (mt25q.printing_en) {
-		printf("\nReading from flash\n");
+		log("\nReading from flash\n");
 
 		while (bytes_read < data_size) {
 			read_size = (data_size - bytes_read) < MT25Q_SECTOR_SIZE ?
@@ -464,7 +464,7 @@ int mt25q_flash_write(uint32_t flash_addr, uint32_t data_size, uint8_t *input_bu
 		return ret;
 
 	if (mt25q.printing_en)
-		printf("\nWriting to flash\n");
+		log("\nWriting to flash\n");
 
 	while (bytes_written < data_size) {
 		rest_bytes_in_page = MT25Q_PAGE_SIZE - (flash_addr % MT25Q_PAGE_SIZE);

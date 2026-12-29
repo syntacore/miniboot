@@ -32,6 +32,8 @@
 #include "memmodify.h"
 #include "mt25q.h"
 #include "utils.h"
+#include "host.h"
+#include "log.h"
 
 #define CMD_OK		0
 #define CMD_ERROR	-1
@@ -98,7 +100,7 @@ int strtoul_check_assign(const char *str, unsigned long *val)
 
 	tmp = strtoul(str, NULL, 16);
 	if (tmp == ULONG_MAX) {
-		printf("\nError: '%s' >= ULONG_MAX (%#lx)", str, ULONG_MAX);
+		log_err("\n'%s' >= ULONG_MAX (%#lx)", str, ULONG_MAX);
 		return -1;
 	}
 	*val = tmp;
@@ -110,6 +112,10 @@ static int cmd_boot_handler(int argc, char *argv[])
 	int ret = CMD_ERROR;
 
 	switch (argc) {
+	case 4:
+		if (strtoul_check_assign(argv[3], &second_stage_addr))
+			return ret;
+		fallthrough;
 	case 3:
 		if (strtoul_check_assign(argv[2], &fdt_addr))
 			return ret;
@@ -159,9 +165,12 @@ static int xspi_parse_operation_status(int xspi_ret)
 		"Failed to write", "Failed to erase", "Start address is not subsector aligned"
 	};
 
-	printf("\n%s: %s\n", !xspi_ret ? "Success" : "Error", error_responses[xspi_ret * (-1)]);
-	if (xspi_ret == MT25Q_OK)
+	if (xspi_ret == MT25Q_OK) {
+		log_info("\n%s\n", error_responses[0]);
 		ret = CMD_OK;
+	} else {
+		log_err("\n%s\n", error_responses[xspi_ret * (-1)]);
+	}
 
 	return ret;
 }
@@ -174,7 +183,7 @@ static int xspi_read_write_handler(int argc, char *argv[],
 	uintptr_t mem_addr;
 
 	if (argc != 4) {
-		printf("\nWrong number of arguments");
+		log_err("\nWrong number of arguments");
 		return ret;
 	}
 
@@ -193,15 +202,15 @@ static int xspi_info_handler(int argc, char *argv[])
 	uint32_t flash_size, subsector_size;
 
 	if (argc != 1) {
-		printf("\nWrong number of arguments");
+		log_err("\nWrong number of arguments");
 		return ret;
 	}
 
 	xspi_ret = mt25q_get_flash_info(&flash_size, &subsector_size);
 	ret = xspi_parse_operation_status(xspi_ret);
 	if (ret == CMD_OK)
-		printf("\nFlash size = %#" PRIx32 "\nSubsector size = %#" PRIx32 "\n",
-		       flash_size, subsector_size);
+		log("\nFlash size = %#" PRIx32 "\nSubsector size = %#" PRIx32 "\n",
+		    flash_size, subsector_size);
 
 	return ret;
 }
@@ -213,11 +222,11 @@ static int cmd_xspi_handler(int argc, char *argv[])
 	int ret = CMD_ERROR;
 
 	if (argc < 2) {
-		printf("\nWrong number of arguments");
+		log_err("\nWrong number of arguments");
 		return ret;
 	}
 
-	printf("\nProcessing flash operation ...");
+	log("\nProcessing flash operation ...");
 
 	if (!strcmp(argv[1], "read")) {
 		ret = xspi_read_write_handler((argc - 1), (argv + 1), mt25q_flash_read);
@@ -226,16 +235,63 @@ static int cmd_xspi_handler(int argc, char *argv[])
 	} else if (!strcmp(argv[1], "info")) {
 		ret = xspi_info_handler((argc - 1), (argv + 1));
 	} else {
-		printf("\nUnknown `xspi` subcommand `%s`", argv[1]);
+		log_err("\nUnknown `xspi` subcommand `%s`", argv[1]);
 		return ret;
 	}
 
 	return ret;
 
 #else
-	printf("\nSorry, miniboot was built without spi flash support");
+	log_warn("\nSorry, miniboot was built without spi flash support");
 	return CMD_OK;
 #endif /* XSPI_FLASH_EN */
+}
+
+#ifdef SEMIHOSTING_EN
+int semihost_load_file_handler(int argc, char *argv[])
+{
+	int ret = CMD_ERROR;
+	uintptr_t load_addr;
+	struct semihost_retcode retcode;
+
+	if (argc != 3) {
+		log_err("\nWrong number of arguments");
+		return ret;
+	}
+
+	if (strtoul_check_assign(argv[2], &load_addr))
+		return ret;
+
+	retcode = host_load_file((const char *)argv[1], load_addr);
+	if (retcode.internal != SEMIHOST_OK || retcode.external)
+		return ret;
+
+	return CMD_OK;
+}
+#endif /* SEMIHOSTING_EN */
+
+int cmd_semihost_handler(int argc, char *argv[])
+{
+#ifdef SEMIHOSTING_EN
+
+	int ret = CMD_ERROR;
+
+	if (argc < 2) {
+		log_err("\nWrong number of arguments");
+		return ret;
+	}
+
+	if (!strcmp(argv[1], "load_file"))
+		ret = semihost_load_file_handler((argc - 1), (argv + 1));
+	else
+		log_err("\nUnknown subcommand: %s\n", argv[1]);
+
+	return ret;
+
+#else
+	log_warn("\nSorry, miniboot was built without semihosting support\n");
+	return CMD_OK;
+#endif /* SEMIHOSTING_EN */
 }
 
 static int cmd_help_handler(int argc, char *argv[]);
@@ -266,11 +322,13 @@ static const struct cli_command boot = {
 	.args_num	= 1,
 	.args = {
 		{
-			.format = "[boot_addr] [fdt_addr]",
+			.format = "[boot_addr] [fdt_addr] [second_stage_addr]",
 			.description = "Type 'boot' to immediately jump to"
 				" next stage with preparation of memory"
 				" regions. You can optionally adjust boot_addr"
-				" or/and fdt_addr, if you wish"
+				" or/and fdt_addr and second_stage_addr,"
+				" if you wish. second_stage_addr applies"
+				" with fw_dynamic.bin only"
 		}
 	}
 };
@@ -343,6 +401,21 @@ static const struct cli_command xspi = {
 	}
 };
 
+static const struct cli_command semihost = {
+	.name		= "semihost",
+	.alias		= "s",
+	.handler	= cmd_semihost_handler,
+	.description	= "Semihosting operations",
+	.args_num	= 1,
+	.args = {
+		{
+			.format = "load_file [path] [addr]",
+			.description = "Load host file specified in [path] into target memory "
+					"by [addr]"
+		}
+	}
+};
+
 static int cmd_memtest_handler(int argc, char *argv[])
 {
 	uintptr_t addr;
@@ -351,12 +424,12 @@ static int cmd_memtest_handler(int argc, char *argv[])
 	if (argc == 3) {
 		addr = strtoul(argv[1], NULL, 16);
 		size = strtoul(argv[2], NULL, 16);
-		printf("\n"); /* caller don't do this */
-		printf("Memory test: addr=%#" PRIxPTR ", size=%#zx\n", addr, size);
+		log("\n"); /* caller don't do this */
+		log("Memory test: addr=%#" PRIxPTR ", size=%#zx\n", addr, size);
 		if (mem_test(addr, size))
-			printf("ERROR\n");
+			log_err("ERROR\n");
 		else
-			printf("OK\n");
+			log_info("OK\n");
 		return CMD_OK;
 	}
 
@@ -398,7 +471,7 @@ static int cmd_memdump_handler(int argc, char *argv[])
 		addr = strtoul(argv[1], NULL, 16); /* do we need decimal? */
 		fallthrough;
 	case 1:
-		printf("\n"); /* caller don't do this */
+		log("\n"); /* caller don't do this */
 		if (xxd((const void *)addr, len, cols, chunk))
 			return CMD_ERROR;
 		addr += len;
@@ -439,7 +512,7 @@ static int cmd_memmodify_handler(int argc, char *argv[])
 		value = strtoull(argv[3], NULL, 16);
 		chunk = strtoul(argv[2], NULL, 16);
 		addr = strtoul(argv[1], NULL, 16);
-		printf("\n"); /* caller don't do this */
+		log("\n"); /* caller don't do this */
 		if (mem_modify((void *)addr, chunk, value, count))
 			return CMD_ERROR;
 		return CMD_OK;
@@ -472,15 +545,15 @@ static int cmd_xmodem_handler(int argc, char *argv[])
 
 	if (argc == 2) {
 		addr = strtoul(argv[1], NULL, 16);
-		printf("\n"); /* caller don't do this */
+		log("\n"); /* caller don't do this */
 		bytes = xmodem_receive((void *)addr, XMODEM_MAX_RX_LEN);
 		con_flush();
 		if (bytes >= 0) {
 			cache_l1_flush((void *)addr, bytes);
-			printf("\nXMODEM successfully received %d bytes\n", bytes);
+			log_info("\nXMODEM successfully received %d bytes\n", bytes);
 			return CMD_OK;
 		}
-		printf("\nXMODEM receive error: %d\n", -bytes);
+		log_err("\nXMODEM receive error: %d\n", -bytes);
 		return CMD_ERROR;
 	}
 
@@ -504,7 +577,7 @@ static const struct cli_command xmodem = {
 
 static const struct cli_command *cli_cmd_set[] = {
 	&help, &boot, &jump, &sysinfo, &memtest, &timertest, &memdump,
-	&memmodify, &xspi,
+	&memmodify, &xspi, &semihost,
 #ifdef XMODEM_SUPPORT
 	&xmodem,
 #endif
@@ -516,18 +589,18 @@ static void show_general_help(void)
 	const char *name;
 	const char *alias;
 
-	printf("\n\nAvailable commands:\n\n");
+	log("\n\nAvailable commands:\n\n");
 	for (int i = 0; i < ARRAY_SIZE(cli_cmd_set); i++) {
 		name = cli_cmd_set[i]->name;
 		alias = cli_cmd_set[i]->alias;
 
 		snprintf(display_name, sizeof(display_name), "%s (%s)", name, alias);
-		printf("%-16s - %s\n",
+		log("%-16s - %s\n",
 		       display_name,
 		       cli_cmd_set[i]->description ? cli_cmd_set[i]->description : "-");
 	}
 
-	printf("\nType 'help <command>' for more details on specific command\n");
+	log("\nType 'help <command>' for more details on specific command\n");
 }
 
 static int show_command_help(const char *command)
@@ -537,12 +610,12 @@ static int show_command_help(const char *command)
 	for (int i = 0; i < ARRAY_SIZE(cli_cmd_set); i++) {
 		if (strcmp(command, cli_cmd_set[i]->name) == 0 ||
 		    strcmp(command, cli_cmd_set[i]->alias) == 0) {
-			printf("\n\n%s (%s) - %s\n\nUsage:\n",
+			log("\n\n%s (%s) - %s\n\nUsage:\n",
 			       cli_cmd_set[i]->name,
 			       cli_cmd_set[i]->alias,
 			       cli_cmd_set[i]->description);
 			for (int j = 0; j < cli_cmd_set[i]->args_num; j++)
-				printf("%s %-11s - %s\n",
+				log("%s %-11s - %s\n",
 				       cli_cmd_set[i]->name,
 				       cli_cmd_set[i]->args[j].format,
 				       cli_cmd_set[i]->args[j].description);
@@ -586,7 +659,7 @@ void cli_execute_cmd(int argc, char *argv[])
 	}
 
 	if (i == cmd_num) {
-		printf("\nUnknown command '%s'\n", argv[0]);
+		log_err("\nUnknown command '%s'\n", argv[0]);
 		show_general_help();
 	} else if (ret != CMD_OK) {
 		show_command_help(cli_cmd_set[i]->name);

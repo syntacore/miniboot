@@ -44,7 +44,7 @@
 
 #include "arch.h"
 #include "drivers/console.h"
-#include PLF_DEFAULT_CONSOLE
+#include STRINGIFY(PLF_DEFAULT_CONSOLE)
 #include "drivers/rtc.h"
 #include "crc.h"
 #include "xmodem.h"
@@ -145,7 +145,7 @@ int xmodem_receive(uint8_t *dest, unsigned int destsz)
 					flushinput();
 					return totalbytes;
 				case CAN:
-					/* transmission cancelled by remote host */
+					/* transmission canceled by remote host */
 					c = _inbyte(DLY_1S);
 					if (c == CAN) {
 						_outbyte(ACK);

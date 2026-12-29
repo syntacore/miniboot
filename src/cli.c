@@ -17,9 +17,10 @@
 #include <stdio.h>
 #include "drivers/console.h"
 #include "utils.h"
+#include "log.h"
 
 #define CLI_MAX_ARGS	6
-#define CLI_BUFFER_SIZE	128
+#define CLI_BUFFER_SIZE	256
 
 #ifndef CLI_PROMPT
 #define CLI_PROMPT ">"
@@ -84,7 +85,7 @@ void cli_handler(void)
 	char *argv[CLI_MAX_ARGS];
 	unsigned int argc;
 
-	printf("\n%s ", CLI_PROMPT);
+	log("\n%s ", CLI_PROMPT);
 	cli_collect_input(input, ARRAY_SIZE(input));
 	cli_parse_input(input, argv, ARRAY_SIZE(argv), &argc);
 	cli_execute_cmd(argc, argv);

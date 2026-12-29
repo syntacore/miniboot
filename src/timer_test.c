@@ -12,10 +12,10 @@
  * limitations under the License.
  */
 
-#include <stdio.h>
 #include <inttypes.h>
 #include "rtc.h"
 #include "utils.h"
+#include "log.h"
 
 #ifdef PLF_MTIMER_BASE
 
@@ -51,12 +51,12 @@ struct time_measurement {
  */
 static void timer_test_display_table(struct time_measurement *table, uint32_t table_entries_num)
 {
-	printf("\nMeasurement table\n\n%2s  %16s  %16s  %8s\n", "#", "mtime", "rdtime", "delta");
-	printf("------------------------------------------------\n");
+	log("\nMeasurement table\n\n%2s  %16s  %16s  %8s\n", "#", "mtime", "rdtime", "delta");
+	log("------------------------------------------------\n");
 
 	for (int i = 0; i < table_entries_num; i++)
-		printf("%2u  %16" PRIx64 "  %16" PRIx64 "  %8" PRId32 "\n", i + 1,
-		       table[i].mtime, table[i].rdtime, table[i].delta);
+		log("%2u  %16" PRIx64 "  %16" PRIx64 "  %8" PRId32 "\n", i + 1,
+		    table[i].mtime, table[i].rdtime, table[i].delta);
 }
 
 /**
@@ -88,7 +88,7 @@ void timer_test_mtime_rdtime_sync(void)
 	size_t table_entries_num = ARRAY_SIZE(measurement_table);
 	int32_t average_delta = 0;
 
-	printf("\n\nChecking the synchronization between mtimer time and time CSR\n");
+	log("\n\nChecking the synchronization between mtimer time and time CSR\n");
 
 	for (int i = 0; i < table_entries_num; i++) {
 		measurement_table[i].mtime = TIMER_MTIME;
@@ -103,7 +103,7 @@ void timer_test_mtime_rdtime_sync(void)
 	average_delta /= (int32_t)table_entries_num;
 	timer_test_display_table(measurement_table, table_entries_num);
 
-	printf("\nCalculated average delta = %" PRId32 "\n"
+	log("\nCalculated average delta = %" PRId32 "\n"
 	       "Acceptable deviation = +-%d\n\nVerification %s\n",
 	       average_delta,
 	       TIME_MAX_DEVIATION,
@@ -115,7 +115,7 @@ void timer_test_mtime_rdtime_sync(void)
 
 void timer_test_mtime_rdtime_sync(void)
 {
-	printf("\nNo mtimer detected in current hw configuration\n");
+	log_warn("\nNo mtimer detected in current hw configuration\n");
 }
 
 #endif /* PLF_MTIMER_BASE */

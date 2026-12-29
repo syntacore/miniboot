@@ -13,9 +13,9 @@
  */
 
 #include "arch.h"
-#include <stdio.h>
 #include "stringify.h"
 #include "rwsafe.h"
+#include "log.h"
 
 struct ma_safe_state {
 	unsigned long mie;
@@ -140,7 +140,7 @@ struct ma_safe_error mem_access_safe(void *dst, void const *src,
 void dump_ma_safe_error_(char const *where,
 			 struct ma_safe_error const *error)
 {
-	printf("%s: failed to access memory at 0x%lx,\n"
+	log_err("%s: failed to access memory at 0x%lx,\n"
 		"mcause = %lu, mepc = 0x%lx\n",
 		where, error->mtval, error->mcause, error->mepc);
 }
